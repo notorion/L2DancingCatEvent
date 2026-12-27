@@ -1,0 +1,448 @@
+diff --git dist/game/data/scripts/events/DancingParty/34351-01.htm dist/game/data/scripts/events/DancingParty/34351-01.htm
+new file mode 100644
+index 0000000..9a511f9
+--- /dev/null
++++ dist/game/data/scripts/events/DancingParty/34351-01.htm
+@@ -0,0 +1,2 @@
++<html><body><table width=290 cellspacing=2 cellpadding=2><tr><td>Dancing Cat:<br>Do you know that our dance is filled with magic? Let's dance together!<br>Oh, and one more thing. If you meet some outstanding warriors that have appeared just recently in Aden, please send them to me.<br1>Dance with us and get a special buff!<br><font color="LEVEL">Lv. 1 buff: For 24 h., all stats +1</font>.<br1>※ Gather a party of characters of three or more races or a party of 7 characters, and send this party's leader to me.<br><font color="LEVEL">Lv. 2 buff: For 24 h., Max HP/ MP/ CP 5%, damage +5%, all stats +1, received damage -5%</font>.<br1>
++※ Gather a party of characters of three or more races or a party of 7 characters, and send this party's leader to me. Take note that your party must include a Samurai and a Warg.<br><Button ALIGN=LEFT ICON="NORMAL" action="bypass -h Script DancingParty getBuff1">"Will you dance for me?"</Button></td></tr></table></body></html>
+diff --git dist/game/data/scripts/events/DancingParty/DancingParty.java dist/game/data/scripts/events/DancingParty/DancingParty.java
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ dist/game/data/scripts/events/DancingParty/DancingParty.java
+@@ -0,0 +1,160 @@
++/*
++ * Copyright (c) 2013 L2jMobius
++ * 
++ * Permission is hereby granted, free of charge, to any person obtaining a copy
++ * of this software and associated documentation files (the "Software"), to deal
++ * in the Software without restriction, including without limitation the rights
++ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++ * copies of the Software, and to permit persons to whom the Software is
++ * furnished to do so, subject to the following conditions:
++ * 
++ * The above copyright notice and this permission notice shall be
++ * included in all copies or substantial portions of the Software.
++ * 
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
++ * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
++ * IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
++ */
++package events.DancingParty;
++
++import java.util.ArrayList;
++import java.util.EnumSet;
++import java.util.List;
++import java.util.Set;
++
++import org.l2jmobius.gameserver.data.xml.SkillData;
++import org.l2jmobius.gameserver.entity.World;
++import org.l2jmobius.gameserver.entity.actor.Npc;
++import org.l2jmobius.gameserver.entity.actor.Player;
++import org.l2jmobius.gameserver.entity.actor.enums.creature.Race;
++import org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass;
++import org.l2jmobius.gameserver.entity.groups.Party;
++import org.l2jmobius.gameserver.mechanics.script.LongTimeEvent;
++import org.l2jmobius.gameserver.mechanics.skill.BuffInfo;
++import org.l2jmobius.gameserver.mechanics.skill.Skill;
++import org.l2jmobius.gameserver.mechanics.skill.enums.SkillFinishType;
++import org.l2jmobius.gameserver.network.serverpackets.MagicSkillUse;
++
++/**
++ * The Dancing Cats give the party "Dancing Cat's Style" (skill 34304).
++ * Lv. 1: all stats +1 for 24h.
++ * Lv. 2: Max HP/MP/CP +5%, damage +5%, all stats +1, received damage -5% for 24h.
++ * The 24h duration is the skill's own duration. 
++ * Activity: 12.11.2025 (10:00 UTC+03) - 10.12.2025 (10:00 UTC+03).
++ * @author Notorion
++ */
++public class DancingParty extends LongTimeEvent
++{
++	// NPCs - Dancing Cats
++	private static final int[] DANCING_CATS =
++	{
++		34351,
++		34352,
++		34353,
++		34354
++	};
++	
++	// Buff skill: Dancing Cat's Style
++	private static final int BUFF_SKILL_ID = 34304;
++	
++	private static final String DANCE_MESSAGE = "Dance time! Show me what ya got!";
++	private static final int DANCE_MESSAGE_TIME = 5000; // 5 sec
++	
++	// Range to take buff
++	private static final int BUFF_RANGE = 1000;
++	
++	private DancingParty()
++	{
++		addStartNpc(DANCING_CATS);
++		addFirstTalkId(DANCING_CATS);
++		addTalkId(DANCING_CATS);
++	}
++	
++	@Override
++	protected void stopEvent()
++	{
++		for (Player player : World.getPlayers())
++		{
++			player.getEffectList().stopSkillEffects(SkillFinishType.REMOVED, BUFF_SKILL_ID);
++		}
++		super.stopEvent();
++	}
++	
++	@Override
++	public String onFirstTalk(Npc npc, Player player)
++	{
++		return "34351-01.htm";
++	}
++	
++	@Override
++	public String onEvent(String event, Npc npc, Player player)
++	{
++		if (!"getBuff1".equals(event))
++		{
++			return "34351-01.htm";
++		}
++		
++		final Party party = player.getParty();
++		if (party == null)
++		{
++			return "fail-noparty.htm";
++		}
++		
++		if (party.getLeader() != player)
++		{
++			return "fail-notleader.htm";
++		}
++		
++		final List<Player> members = party.getMembers();
++		final List<Player> nearbyMembers = new ArrayList<>(members.size());
++		final Set<Race> races = EnumSet.noneOf(Race.class);
++		boolean hasWarg = false;
++		boolean hasSamurai = false;
++		for (Player member : members)
++		{
++			if (!member.isOnline() || (member.getInstanceId() != npc.getInstanceId()) || (member.calculateDistance2D(npc) > BUFF_RANGE))
++			{
++				continue;
++			}
++			nearbyMembers.add(member);
++			races.add(member.getRace());
++			if (member.getPlayerClass() == PlayerClass.WARG_4)
++			{
++				hasWarg = true;
++			}
++			if (member.getPlayerClass() == PlayerClass.SAMURAI)
++			{
++				hasSamurai = true;
++			}
++		}
++		
++		if ((nearbyMembers.size() < 7) && (races.size() < 3))
++		{
++			return "fail-noparty.htm";
++		}
++		
++		final int levelToGive = (hasWarg || hasSamurai) ? 2 : 1;
++		final Skill skill = SkillData.getInstance().getSkill(BUFF_SKILL_ID, levelToGive);
++		for (Player member : nearbyMembers)
++		{
++			final BuffInfo existingBuff = member.getEffectList().getBuffInfoBySkillId(BUFF_SKILL_ID);
++			if ((levelToGive == 1) && (existingBuff != null) && (existingBuff.getSkill().getLevel() >= 2))
++			{
++				continue;
++			}
++			npc.broadcastPacket(new MagicSkillUse(npc, member, BUFF_SKILL_ID, levelToGive, 0, 0));
++			skill.applyEffects(npc, member);
++			showOnScreenMsg(member, DANCE_MESSAGE, DANCE_MESSAGE_TIME);
++		}
++		
++		return "success.htm";
++	}
++	
++	public static void main(String[] args)
++	{
++		new DancingParty();
++	}
++}
+diff --git dist/game/data/scripts/events/DancingParty/config.xml dist/game/data/scripts/events/DancingParty/config.xml
+new file mode 100644
+index 0000000..5ef860f
+--- /dev/null
++++ dist/game/data/scripts/events/DancingParty/config.xml
+@@ -0,0 +1,137 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<event name="Dancing Party" active="12 11 2025-10 12 2025" enableShrines="false" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../xsd/eventConfig.xsd">
++	<spawnlist>
++		<!-- Giran_group -->
++		<add npc="33295" x="82467" y="148621" z="-3448" heading="32470" /> <!-- Large Light Sphere -->
++		<add npc="34354" x="82346" y="148750" z="-3448" heading="32470" /> <!-- Dancing Cat -->
++		<add npc="34353" x="82617" y="148617" z="-3448" heading="48854" /> <!-- Dancing Cat -->
++		<add npc="34353" x="82312" y="148625" z="-3448" heading="7894" /> <!-- Dancing Cat -->
++		<add npc="34352" x="82338" y="148500" z="-3448" heading="7894" /> <!-- Dancing Cat -->
++		<add npc="34352" x="82596" y="148742" z="-3448" heading="40662" /> <!-- Dancing Cat -->
++		<add npc="34351" x="82471" y="148776" z="-3448" heading="32470" /> <!-- Dancing Cat -->
++		<add npc="34351" x="82463" y="148466" z="-3464" heading="32470" /> <!-- Dancing Cat -->
++		<add npc="34354" x="82588" y="148492" z="-3448" heading="57046" /> <!-- Dancing Cat -->
++		<!-- Gludio_group -->
++		<add npc="33295" x="-14392" y="123234" z="-3120" heading="65366" /> <!-- Large Light Sphere -->
++		<add npc="34354" x="-14269" y="123107" z="-3120" heading="65366" /> <!-- Dancing Cat -->
++		<add npc="34353" x="-14542" y="123236" z="-3120" heading="16214" /> <!-- Dancing Cat -->
++		<add npc="34353" x="-14237" y="123231" z="-3120" heading="40790" /> <!-- Dancing Cat -->
++		<add npc="34352" x="-14265" y="123357" z="-3120" heading="40790" /> <!-- Dancing Cat -->
++		<add npc="34352" x="-14519" y="123111" z="-3128" heading="8022" /> <!-- Dancing Cat -->
++		<add npc="34351" x="-14395" y="123079" z="-3120" heading="65366" /> <!-- Dancing Cat -->
++		<add npc="34351" x="-14389" y="123389" z="-3120" heading="65366" /> <!-- Dancing Cat -->
++		<add npc="34354" x="-14515" y="123361" z="-3120" heading="24406" /> <!-- Dancing Cat -->
++		<!-- Goddard_group -->
++		<add npc="33295" x="147734" y="-56375" z="-2776" heading="143" /> <!-- Large Light Sphere -->
++		<add npc="34354" x="147861" y="-56498" z="-2776" heading="143" /> <!-- Dancing Cat -->
++		<add npc="34353" x="147584" y="-56377" z="-2776" heading="16527" /> <!-- Dancing Cat -->
++		<add npc="34353" x="147889" y="-56373" z="-2776" heading="41103" /> <!-- Dancing Cat -->
++		<add npc="34352" x="147857" y="-56248" z="-2776" heading="41103" /> <!-- Dancing Cat -->
++		<add npc="34352" x="147611" y="-56502" z="-2776" heading="8335" /> <!-- Dancing Cat -->
++		<add npc="34351" x="147736" y="-56530" z="-2776" heading="143" /> <!-- Dancing Cat -->
++		<add npc="34351" x="147732" y="-56220" z="-2776" heading="143" /> <!-- Dancing Cat -->
++		<add npc="34354" x="147607" y="-56252" z="-2776" heading="24719" /> <!-- Dancing Cat -->
++		<!-- Dion_group -->
++		<add npc="33295" x="16738" y="144341" z="-2992" heading="62" /> <!-- Large Light Sphere -->
++		<add npc="34354" x="16864" y="144217" z="-3000" heading="62" /> <!-- Dancing Cat -->
++		<add npc="34353" x="16588" y="144340" z="-2984" heading="16446" /> <!-- Dancing Cat -->
++		<add npc="34353" x="16893" y="144342" z="-3000" heading="41022" /> <!-- Dancing Cat -->
++		<add npc="34352" x="16862" y="144467" z="-3000" heading="41022" /> <!-- Dancing Cat -->
++		<add npc="34352" x="16614" y="144215" z="-2976" heading="8254" /> <!-- Dancing Cat -->
++		<add npc="34351" x="16739" y="144186" z="-2984" heading="62" /> <!-- Dancing Cat -->
++		<add npc="34351" x="16737" y="144496" z="-3000" heading="62" /> <!-- Dancing Cat -->
++		<add npc="34354" x="16612" y="144465" z="-3000" heading="24638" /> <!-- Dancing Cat -->
++		<!-- Rune_group -->
++		<add npc="33295" x="43276" y="-47554" z="-800" heading="0" /> <!-- Large Light Sphere -->
++		<add npc="34354" x="43401" y="-47679" z="-800" heading="0" /> <!-- Dancing Cat -->
++		<add npc="34353" x="43126" y="-47554" z="-800" heading="16384" /> <!-- Dancing Cat -->
++		<add npc="34353" x="43431" y="-47554" z="-800" heading="40960" /> <!-- Dancing Cat -->
++		<add npc="34352" x="43401" y="-47429" z="-800" heading="40960" /> <!-- Dancing Cat -->
++		<add npc="34352" x="43151" y="-47679" z="-800" heading="8192" /> <!-- Dancing Cat -->
++		<add npc="34351" x="43276" y="-47709" z="-800" heading="0" /> <!-- Dancing Cat -->
++		<add npc="34351" x="43276" y="-47399" z="-800" heading="0" /> <!-- Dancing Cat -->
++		<add npc="34354" x="43151" y="-47429" z="-800" heading="24576" /> <!-- Dancing Cat -->
++		<!-- Heine_group -->
++		<add npc="33295" x="111369" y="219060" z="-3536" heading="393" /> <!-- Large Light Sphere -->
++		<add npc="34354" x="111499" y="218940" z="-3536" heading="393" /> <!-- Dancing Cat -->
++		<add npc="34353" x="111219" y="219054" z="-3536" heading="16777" /> <!-- Dancing Cat -->
++		<add npc="34353" x="111524" y="219066" z="-3536" heading="41353" /> <!-- Dancing Cat -->
++		<add npc="34352" x="111489" y="219190" z="-3544" heading="41353" /> <!-- Dancing Cat -->
++		<add npc="34352" x="111249" y="218930" z="-3536" heading="8585" /> <!-- Dancing Cat -->
++		<add npc="34351" x="111375" y="218905" z="-3536" heading="393" /> <!-- Dancing Cat -->
++		<add npc="34351" x="111363" y="219215" z="-3544" heading="393" /> <!-- Dancing Cat -->
++		<add npc="34354" x="111239" y="219180" z="-3544" heading="24969" /> <!-- Dancing Cat -->
++		<!-- Shuttgart_group -->
++		<add npc="33295" x="87363" y="-142335" z="-1344" heading="575" /> <!-- Large Light Sphere -->
++		<add npc="34354" x="87495" y="-142453" z="-1344" heading="575" /> <!-- Dancing Cat -->
++		<add npc="34353" x="87213" y="-142343" z="-1344" heading="16959" /> <!-- Dancing Cat -->
++		<add npc="34353" x="87518" y="-142326" z="-1344" heading="41535" /> <!-- Dancing Cat -->
++		<add npc="34352" x="87481" y="-142203" z="-1344" heading="41535" /> <!-- Dancing Cat -->
++		<add npc="34352" x="87245" y="-142467" z="-1344" heading="8767" /> <!-- Dancing Cat -->
++		<add npc="34351" x="87372" y="-142490" z="-1344" heading="575" /> <!-- Dancing Cat -->
++		<add npc="34351" x="87354" y="-142180" z="-1344" heading="575" /> <!-- Dancing Cat -->
++		<add npc="34354" x="87231" y="-142217" z="-1344" heading="25151" /> <!-- Dancing Cat -->
++		<!-- Aden_group -->
++		<add npc="33295" x="147457" y="28160" z="-2272" heading="65398" /> <!-- Large Light Sphere -->
++		<add npc="34354" x="147580" y="28033" z="-2272" heading="65398" /> <!-- Dancing Cat -->
++		<add npc="34353" x="147307" y="28162" z="-2272" heading="16246" /> <!-- Dancing Cat -->
++		<add npc="34353" x="147612" y="28158" z="-2272" heading="40822" /> <!-- Dancing Cat -->
++		<add npc="34352" x="147584" y="28283" z="-2272" heading="40822" /> <!-- Dancing Cat -->
++		<add npc="34352" x="147330" y="28037" z="-2272" heading="8054" /> <!-- Dancing Cat -->
++		<add npc="34351" x="147455" y="28005" z="-2272" heading="65398" /> <!-- Dancing Cat -->
++		<add npc="34351" x="147459" y="28315" z="-2272" heading="65398" /> <!-- Dancing Cat -->
++		<add npc="34354" x="147334" y="28287" z="-2272" heading="24438" /> <!-- Dancing Cat -->
++		<!-- Ancient_City_Arcan_group -->
++		<add npc="33295" x="207300" y="87744" z="-1104" heading="162" /> <!-- Large Light Sphere -->
++		<add npc="34354" x="207427" y="87621" z="-1104" heading="162" /> <!-- Dancing Cat -->
++		<add npc="34353" x="207150" y="87742" z="-1104" heading="16546" /> <!-- Dancing Cat -->
++		<add npc="34353" x="207455" y="87746" z="-1104" heading="41122" /> <!-- Dancing Cat -->
++		<add npc="34352" x="207423" y="87871" z="-1120" heading="41122" /> <!-- Dancing Cat -->
++		<add npc="34352" x="207177" y="87617" z="-1104" heading="8354" /> <!-- Dancing Cat -->
++		<add npc="34351" x="207302" y="87589" z="-1104" heading="162" /> <!-- Dancing Cat -->
++		<add npc="34351" x="207298" y="87899" z="-1120" heading="162" /> <!-- Dancing Cat -->
++		<add npc="34354" x="207173" y="87867" z="-1120" heading="24738" /> <!-- Dancing Cat -->
++		<!-- Talking_Island_group -->
++		<add npc="33295" x="-114373" y="255556" z="-1512" heading="0" /> <!-- Large Light Sphere -->
++		<add npc="34354" x="-114248" y="255431" z="-1512" heading="0" /> <!-- Dancing Cat -->
++		<add npc="34353" x="-114523" y="255556" z="-1512" heading="16384" /> <!-- Dancing Cat -->
++		<add npc="34353" x="-114218" y="255556" z="-1512" heading="40960" /> <!-- Dancing Cat -->
++		<add npc="34352" x="-114248" y="255681" z="-1512" heading="40960" /> <!-- Dancing Cat -->
++		<add npc="34352" x="-114498" y="255431" z="-1512" heading="8192" /> <!-- Dancing Cat -->
++		<add npc="34351" x="-114373" y="255401" z="-1512" heading="0" /> <!-- Dancing Cat -->
++		<add npc="34351" x="-114373" y="255711" z="-1512" heading="0" /> <!-- Dancing Cat -->
++		<add npc="34354" x="-114498" y="255681" z="-1512" heading="24576" /> <!-- Dancing Cat -->
++		<!-- Oren_group -->
++		<add npc="33295" x="82275" y="54796" z="-1520" heading="65271" /> <!-- Large Light Sphere -->
++		<add npc="34354" x="82397" y="54668" z="-1520" heading="65271" /> <!-- Dancing Cat -->
++		<add npc="34353" x="82125" y="54800" z="-1520" heading="16119" /> <!-- Dancing Cat -->
++		<add npc="34353" x="82430" y="54792" z="-1520" heading="40695" /> <!-- Dancing Cat -->
++		<add npc="34352" x="82403" y="54918" z="-1520" heading="40695" /> <!-- Dancing Cat -->
++		<add npc="34352" x="82147" y="54674" z="-1520" heading="7927" /> <!-- Dancing Cat -->
++		<add npc="34351" x="82271" y="54641" z="-1520" heading="65271" /> <!-- Dancing Cat -->
++		<add npc="34351" x="82279" y="54951" z="-1520" heading="65271" /> <!-- Dancing Cat -->
++		<add npc="34354" x="82153" y="54924" z="-1520" heading="24311" /> <!-- Dancing Cat -->
++		<!-- Faeron_group -->
++		<add npc="34587" x="-78728" y="248969" z="-3296" heading="55621" /> <!-- Lineage II Birthday -->
++		<add npc="34354" x="-78839" y="248884" z="-3288" heading="55621" /> <!-- Dancing Cat -->
++		<add npc="34353" x="-78737" y="248870" z="-3288" heading="55621" /> <!-- Dancing Cat -->
++		<add npc="34351" x="-78627" y="249060" z="-3288" heading="55621" /> <!-- Dancing Cat -->
++		<add npc="34352" x="-78648" y="248952" z="-3288" heading="55621" /> <!-- Dancing Cat -->
++		<!-- Hunter_Village_group -->
++		<add npc="34587" x="117308" y="76600" z="-2704" heading="40722" /> <!-- Lineage II Birthday -->
++		<add npc="34354" x="117208" y="76698" z="-2688" heading="40722" /> <!-- Dancing Cat -->
++		<add npc="34353" x="117209" y="76595" z="-2696" heading="40722" /> <!-- Dancing Cat -->
++		<add npc="34351" x="117412" y="76513" z="-2688" heading="40722" /> <!-- Dancing Cat -->
++		<add npc="34352" x="117303" y="76519" z="-2696" heading="40722" /> <!-- Dancing Cat -->
++		<!-- Gludin_group -->
++		<add npc="33295" x="-80750" y="149994" z="-3040" heading="16383" /> <!-- Large Light Sphere -->
++		<add npc="34354" x="-80675" y="150019" z="-3040" heading="40959" /> <!-- Dancing Cat -->
++		<add npc="34353" x="-80830" y="149964" z="-3040" heading="65535" /> <!-- Dancing Cat -->
++		<add npc="34352" x="-80790" y="150064" z="-3040" heading="52793" /> <!-- Dancing Cat -->
++		<add npc="34351" x="-80720" y="149919" z="-3040" heading="16383" /> <!-- Dancing Cat -->
++	</spawnlist>
++	<messages>
++		<add type="onEnd" text="Dancing Party: Event end!" />
++		<add type="onEnter" text="Dancing Party: Event ongoing!" />
++	</messages>
++</event>
+diff --git dist/game/data/scripts/events/DancingParty/fail-noparty.htm dist/game/data/scripts/events/DancingParty/fail-noparty.htm
+new file mode 100644
+index 0000000..09e4fb4
+--- /dev/null
++++ dist/game/data/scripts/events/DancingParty/fail-noparty.htm
+@@ -0,0 +1,6 @@
++<html><body>Dancing Cat:<br>
++Shall we dance?<br>
++If you want a special buff, gather a party of characters of three or more races or a party of 7 characters.<br>
++<br>
++And if you meet outstanding warriors that have appeared just recently in Aden, make sure to invite them to your party, and your buff will be even more powerful!
++</body></html>
+diff --git dist/game/data/scripts/events/DancingParty/fail-notleader.htm dist/game/data/scripts/events/DancingParty/fail-notleader.htm
+new file mode 100644
+index 0000000..0e307e0
+--- /dev/null
++++ dist/game/data/scripts/events/DancingParty/fail-notleader.htm
+@@ -0,0 +1,3 @@
++<html><body>Dancing Cat:<br>
++You are not the party leader, so I can't give you a buff.
++</body></html>
+diff --git dist/game/data/scripts/events/DancingParty/success.htm dist/game/data/scripts/events/DancingParty/success.htm
+new file mode 100644
+index 0000000..4e22755
+--- /dev/null
++++ dist/game/data/scripts/events/DancingParty/success.htm
+@@ -0,0 +1,4 @@
++<html><body>Dancing Cat:<br>
++I'm so glad that you've made new friends.<br>
++Let's see if they can dance!<br>
++</body></html>
+diff --git dist/game/data/stats/skills/34300-34399.xml dist/game/data/stats/skills/34300-34399.xml
+index e1d34f2..4d76a0c 100644
+--- dist/game/data/stats/skills/34300-34399.xml
++++ dist/game/data/stats/skills/34300-34399.xml
+@@ -26,8 +26,94 @@
+ 		<!-- Level 1: The Dancing Cats' lively moves lift your spirits. For 24 h., all stats +1. A party with Warg and Samurai can get an enhanced buff of Lv. 2. -->
+ 		<!-- Level 2: The Dancing Cats welcome Wargs and Samurais in the world of Aden. For 24 h., Max HP/ MP/ CP +5%, damage +5%, all stats +1, received damage -5%. -->
+ 		<icon>icon.skill_sing</icon>
+-		<operateType>A1</operateType>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<abnormalLevel>
++			<value level="1">1</value>
++			<value level="2">2</value>
++		</abnormalLevel>
++		<abnormalTime>86400</abnormalTime>
++		<abnormalType>BR_EVENT_BUF5</abnormalType>
++		<affectScope>SINGLE</affectScope>
++		<blockedInOlympiad>true</blockedInOlympiad>
++		<castRange>900</castRange>
++		<canBeDispelled>true</canBeDispelled>
+ 		<effectPoint>100</effectPoint>
++		<irreplaceableBuff>true</irreplaceableBuff>
++		<isMagic>4</isMagic>
++		<stayAfterDeath>true</stayAfterDeath>
++		<effects>
++			<!-- Lv. 1 - Lv. 2 -->
++			<effect name="StatUp">
++				<amount>1</amount>
++				<stat>STR</stat>
++			</effect>
++			<effect name="StatUp">
++				<amount>1</amount>
++				<stat>CON</stat>
++			</effect>
++			<effect name="StatUp">
++				<amount>1</amount>
++				<stat>DEX</stat>
++			</effect>
++			<effect name="StatUp">
++				<amount>1</amount>
++				<stat>INT</stat>
++			</effect>
++			<effect name="StatUp">
++				<amount>1</amount>
++				<stat>WIT</stat>
++			</effect>
++			<effect name="StatUp">
++				<amount>1</amount>
++				<stat>MEN</stat>
++			</effect>
++			<!-- Lv. 2 -->
++			<effect name="MaxHp" fromLevel="2" toLevel="2">
++				<amount>5</amount>
++				<mode>PER</mode>
++			</effect>
++			<effect name="MaxMp" fromLevel="2" toLevel="2">
++				<amount>5</amount>
++				<mode>PER</mode>
++			</effect>
++			<effect name="MaxCp" fromLevel="2" toLevel="2">
++				<amount>5</amount>
++				<mode>PER</mode>
++			</effect>
++			<effect name="PvpPhysicalAttackDamageBonus" fromLevel="2" toLevel="2">
++				<amount>5</amount>
++				<mode>PER</mode>
++			</effect>
++			<effect name="PvePhysicalAttackDamageBonus" fromLevel="2" toLevel="2">
++				<amount>5</amount>
++				<mode>PER</mode>
++			</effect>
++			<effect name="PvpPhysicalSkillDamageBonus" fromLevel="2" toLevel="2">
++				<amount>5</amount>
++				<mode>PER</mode>
++			</effect>
++			<effect name="PvePhysicalSkillDamageBonus" fromLevel="2" toLevel="2">
++				<amount>5</amount>
++				<mode>PER</mode>
++			</effect>
++			<effect name="PvpMagicalSkillDamageBonus" fromLevel="2" toLevel="2">
++				<amount>5</amount>
++				<mode>PER</mode>
++			</effect>
++			<effect name="PveMagicalSkillDamageBonus" fromLevel="2" toLevel="2">
++				<amount>5</amount>
++				<mode>PER</mode>
++			</effect>
++			<effect name="DamageByAttack" fromLevel="2" toLevel="2">
++				<amount>-5</amount>
++				<type>PK</type>
++			</effect>
++			<effect name="DamageByAttack" fromLevel="2" toLevel="2">
++				<amount>-5</amount>
++				<type>ENEMY_ALL</type>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="34305" toLevel="1" name="Lineage II Anniversary Gift">
+ 		<!-- Double-click to obtain one of the nine letters. -->
